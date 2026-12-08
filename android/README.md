@@ -9,10 +9,14 @@
 | 界面 + 插件运行时 | WebView（`assets/`），插件以 ES 模块加载，`host.js` 实现 `hg.*` |
 | 网络 `hg.http` | 原生 OkHttp（无 CORS 限制、可设 Referer/UA、Cookie 罐、磁盘缓存） |
 | 封面 `ResourceRef.transform` | 原生拦截 `/hgimg`，按 `aes-cbc` 解密后交给 WebView |
-| 播放 | Media3 ExoPlayer，HLS（含 AES-128 加密分片），按流的 `headers` 取清单与分片，失败自动换下一条流，播完自动下一集 |
+| 竖屏播放 | WebView `<video>` + hls.js（`assets/hls.min.js`），原生 `/hgmedia` 代理按流的 `headers` 取清单、密钥、分片并改写 m3u8，Range 透传 |
+| 横屏播放 | Media3 ExoPlayer，失败自动换流，返回竖屏时接着播 |
 
 ## 功能
 
+- **推荐**（默认页）：TikTok 式竖屏连刷，数据来自插件 `feed`（没有就用首页分区），上下滑换剧，播完自动下一集，预取下一条
+- 详情点集：进入该剧的竖屏剧集流，上下滑切集
+- 播放页：点按暂停、拖动进度、选集面板、倍速、横屏原生播放
 - 首页分区（banner / row / grid）、查看更多、继续观看
 - 分类与排序、榜单、无限滚动
 - 搜索、热搜、搜索历史；粘贴 `huangguoai.com/video/{id}` 链接直达（`matchUrl`），也支持从浏览器「分享」或打开链接跳进来

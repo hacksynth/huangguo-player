@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val u = request.url
                 if (u.host == ASSET_HOST && u.path == "/hgimg") return Net.image(u)
+                if (u.host == ASSET_HOST && u.path == "/hgmedia") return Net.media(u, request.requestHeaders)
                 return loader.shouldInterceptRequest(u)
             }
 
@@ -92,6 +93,16 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        web.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        web.onResume()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
