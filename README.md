@@ -18,7 +18,7 @@
 
 不装 HGhub 也能看：直接装 APK，首次启动会自动导入本仓库的 manifest。
 
-**下载**：[hgplayer.apk](https://github.com/hacksynth/huangguo-plugin/releases/download/android-latest/hgplayer.apk)（Release [`android-latest`](https://github.com/hacksynth/huangguo-plugin/releases/tag/android-latest)，每次推送 `android/**` 自动更新；签名固定，可直接覆盖安装）
+**下载**：[hgplayer.apk](https://github.com/hacksynth/huangguo-player/releases/download/android-latest/hgplayer.apk)（Release [`android-latest`](https://github.com/hacksynth/huangguo-player/releases/tag/android-latest)，每次推送 `android/**` 自动更新；签名固定，可直接覆盖安装）
 
 | 部分 | 实现 |
 | --- | --- |
@@ -37,9 +37,9 @@ HGhub → **插件中心 → 导入与订阅**，粘贴下面任一地址：
 
 | 用途 | 地址 |
 | --- | --- |
-| 插件列表（推荐） | `https://raw.githubusercontent.com/hacksynth/huangguo-plugin/main/manifest.json` |
-| 单个插件 | `https://raw.githubusercontent.com/hacksynth/huangguo-plugin/main/plugins/huangguo.js` |
-| jsDelivr 镜像（GitHub Raw 不通时） | `https://cdn.jsdelivr.net/gh/hacksynth/huangguo-plugin@main/manifest.json` |
+| 插件列表（推荐） | `https://raw.githubusercontent.com/hacksynth/huangguo-player/main/manifest.json` |
+| 单个插件 | `https://raw.githubusercontent.com/hacksynth/huangguo-player/main/plugins/huangguo.js` |
+| jsDelivr 镜像（GitHub Raw 不通时） | `https://cdn.jsdelivr.net/gh/hacksynth/huangguo-player@main/manifest.json` |
 
 导入后确认状态为 **已就绪**，再从首页、分类或搜索进入详情点集播放。
 

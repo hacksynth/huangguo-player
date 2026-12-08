@@ -1,8 +1,8 @@
 import { PluginError, callPlugin, evaluateModule, instantiate, hostGetText } from './host.js';
 
 const DEFAULT_SOURCES = [
-  'https://raw.githubusercontent.com/hacksynth/huangguo-plugin/main/manifest.json',
-  'https://cdn.jsdelivr.net/gh/hacksynth/huangguo-plugin@main/manifest.json',
+  'https://raw.githubusercontent.com/hacksynth/huangguo-player/main/manifest.json',
+  'https://cdn.jsdelivr.net/gh/hacksynth/huangguo-player@main/manifest.json',
 ];
 const PAGE = 24;
 
