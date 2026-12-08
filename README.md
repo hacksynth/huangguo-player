@@ -1,11 +1,37 @@
-# 黄果短剧 · HGhub 插件
+# 黄果短剧 · HGhub 插件 + HG Player
 
-按 [HGhub 插件协议（HPP 1.0）](https://github.com/Minireel/HGhub/blob/main/docs/plugin-protocol/README.md) 编写的单文件插件，接入 [huangguoai.com](https://huangguoai.com) 的短剧内容。
+按 [HGhub 插件协议（HPP 1.0）](https://github.com/Minireel/HGhub/blob/main/docs/plugin-protocol/README.md) 编写的单文件插件，接入 [huangguoai.com](https://huangguoai.com) 的短剧内容；附带一个基于该插件的 Android 播放器 **HG Player**。
 
 > **含成人内容**：`meta.mature = true`，宿主默认隐藏，需在设置里打开成人内容后才会出现。
 > 本仓库只包含解析代码，不提供、不存储任何音视频内容。
 
-## 导入
+## 仓库结构
+
+| 路径 | 内容 |
+| --- | --- |
+| `plugins/huangguo.js` | HPP 插件本体 |
+| `manifest.json` | 插件列表，供宿主订阅 |
+| `android/` | HG Player，Android 播放器（HPP 精简宿主） |
+| `.github/workflows/android.yml` | 构建 APK 并发布到 Release `android-latest` |
+
+## Android 播放器（HG Player）
+
+不装 HGhub 也能看：直接装 APK，首次启动会自动导入本仓库的 manifest。
+
+**下载**：[hgplayer.apk](https://github.com/hacksynth/huangguo-plugin/releases/download/android-latest/hgplayer.apk)（Release [`android-latest`](https://github.com/hacksynth/huangguo-plugin/releases/tag/android-latest)，每次推送 `android/**` 自动更新；签名固定，可直接覆盖安装）
+
+| 部分 | 实现 |
+| --- | --- |
+| 界面 + 插件运行时 | WebView 以 ES 模块加载插件，`host.js` 实现 `hg.*` |
+| 网络 | 原生 OkHttp：无 CORS 限制，可设 Referer / UA，带 Cookie 罐与磁盘缓存 |
+| 封面 | 原生拦截图片请求，按 `ResourceRef.transform` 做 AES-CBC 解密 |
+| 播放 | Media3 ExoPlayer，HLS（含 AES-128 分片），按流的 `headers` 取流；失败自动换流，播完自动下一集 |
+
+功能：首页分区与继续观看、分类 / 排序 / 榜单、搜索与热搜、粘贴或分享 `huangguoai.com/video/{id}` 链接直达、分集与断点续播、图文栏目、插件导入 / 更新 / 删除、成人内容开关（默认关）。
+
+也能导入其他 HPP 单文件数据源插件。暂未实现 `hg.crypto` / `hg.html` / `hg.cookies` / `hg.webview`、解析器插件、字幕和线路切换，用到这些的插件会收到 `UNSUPPORTED`。详见 [`android/README.md`](android/README.md)。
+
+## 在 HGhub 中导入
 
 HGhub → **插件中心 → 导入与订阅**，粘贴下面任一地址：
 
@@ -37,7 +63,7 @@ HGhub → **插件中心 → 导入与订阅**，粘贴下面任一地址：
 { url, transform: { type: 'aes-cbc', key, iv, padding: 'none' } }
 ```
 
-key/iv 用 `hg.codec.base64Encode` 在运行时现算，图床按 `pic.` 前缀识别，域名再换也不会失效。
+key/iv 是站点脚本里的 16 字节 ASCII 常量，插件在运行时用 `hg.codec.base64Encode` 转成 HPP 要求的 Base64。图床按 `pic.` 前缀识别，所以图床换域名（如现在的 `pic.gwvoos.com`）也不用改插件。
 
 **播放接口的请求体必须是空 JSON。** `POST /api/videos/{id}/episodes/{ep}/playback`，body `{}`。带上 `id` / `ep` 会被上游判为「播放参数无效」。响应里的 `timestamp` 是签名过期时间（约 2 小时），写进 `expiresAt`，让宿主提前刷新。
 
@@ -52,6 +78,10 @@ key/iv 用 `hg.codec.base64Encode` 在运行时现算，图床按 `pic.` 前缀�
 - 站点改版后相关方法会抛 `UPSTREAM_CHANGED`，提示更新插件。
 
 ## 变更
+
+### Android 0.1（HG Player）
+
+- 新增 `android/`：HPP 精简宿主 + ExoPlayer 播放，GitHub Actions 自动出包。
 
 ### 1.1.0
 
