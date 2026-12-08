@@ -15,7 +15,7 @@
 - **搜索**：热搜、搜索记录，粘贴 `huangguoai.com/video/{id}` 链接直达
 - **我的**：继续观看、收藏、图文专栏、自动连播开关
 - 从浏览器打开或分享站点链接，直接跳到对应剧集
-- 界面跟随 Material You 壁纸取色（Android 12+），老系统回落到琥珀色；视频页固定纯黑
+- 界面跟随 Material You 壁纸取色（Android 12+），老系统回落到琥珀色；底栏各页统一主题色，视频区域固定纯黑
 
 ## 结构
 
@@ -51,6 +51,7 @@ cd android && gradle assembleDebug
 - 放弃 HGhub 兼容，删除 HPP 插件、manifest 和 WebView 宿主，全部改为原生 Compose。
 - 竖屏流改用 ExoPlayer，滑动更顺，支持预取与横屏全屏。
 - 新增收藏、搜索记录、自动连播开关、图文正文图片解密。
+- 界面改为 Material You 动态取色。
 - 最后一个 HGhub 版本保留在 tag [`hghub-final`](https://github.com/hacksynth/huangguo-player/tree/hghub-final)。
 
 ### 0.1
