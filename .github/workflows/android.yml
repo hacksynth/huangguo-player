@@ -37,7 +37,7 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/hgplayer-${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk dist/hgplayer.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -54,5 +54,5 @@ jobs:
           target_commitish: ${{ github.sha }}
           body: |
             自动构建：${{ github.ref_name }} @ ${{ github.sha }}
-            下载 APK 直接安装；签名固定，可覆盖升级。
+            构建号 ${{ github.run_number }}。下载 hgplayer.apk 直接安装；签名固定，可覆盖升级。
           files: android/dist/*.apk
