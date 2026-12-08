@@ -13,7 +13,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -133,22 +132,14 @@ private fun MainScreen(nav: NavController) {
         containerColor = if (immersive) Color.Black else androidx.compose.material3.MaterialTheme.colorScheme.background,
         bottomBar = {
             if (!(immersive && feed.c.fullscreen)) {
-                NavigationBar(
-                    containerColor = if (immersive) Color.Black else androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer,
-                ) {
+                // 底栏所有页统一用主题色，推荐页也一样，只有视频区域是纯黑。
+                NavigationBar {
                     TABS.forEachIndexed { i, t ->
                         NavigationBarItem(
                             selected = tab == i,
                             onClick = { tab = i },
                             icon = { Icon(t.icon, null) },
                             label = { Text(t.label) },
-                            colors = if (immersive) NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                selectedTextColor = Color.White,
-                                unselectedIconColor = Color(0xFF9E9E9E),
-                                unselectedTextColor = Color(0xFF9E9E9E),
-                                indicatorColor = Color(0x33FFFFFF),
-                            ) else NavigationBarItemDefaults.colors(),
                         )
                     }
                 }
