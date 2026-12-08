@@ -56,3 +56,12 @@ jobs:
             自动构建：${{ github.ref_name }} @ ${{ github.sha }}
             构建号 ${{ github.run_number }}。下载 hgplayer.apk 直接安装；签名固定，可覆盖升级。
           files: android/dist/*.apk
+
+      - name: Prune extra release assets
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view android-latest --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' \
+            | { grep -vx 'hgplayer.apk' || true; } \
+            | while read -r n; do gh release delete-asset android-latest "$n" --repo "$GITHUB_REPOSITORY" -y; done
