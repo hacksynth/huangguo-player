@@ -230,8 +230,10 @@ function img(ref, plugin) {
 
 // ---- 视图栈 -----------------------------------------------------------------
 
-const TABS = ['home', 'catalog', 'search', 'articles', 'plugins'];
-let tab = 'home';
+const TABS = ['feed', 'home', 'catalog', 'search', 'plugins'];
+const DEFAULT_TAB = 'feed';
+let tab = DEFAULT_TAB;
+let shownView = null;
 let stacks = {};
 
 function push(view, t) {
@@ -240,6 +242,7 @@ function push(view, t) {
   $views.append(view.el);
   (stacks[name] = stacks[name] || []).push(view);
   if (name === tab) render();
+  if (view.afterPush) view.afterPush();
 }
 
 function render() {
@@ -249,7 +252,21 @@ function render() {
   $title.textContent = (top && top.title) || 'HG Player';
   $back.classList.toggle('show', s.length > 1);
   for (const b of document.querySelectorAll('#nav button')) b.classList.toggle('on', b.dataset.tab === tab);
+  document.body.classList.toggle('immersive', !!(top && top.immersive));
+  document.body.classList.toggle('nonav', !!(top && top.nonav));
+  if (shownView !== top) {
+    const old = shownView;
+    shownView = top || null;
+    if (old && old.onHide) old.onHide();
+    if (top && top.onShow && !document.hidden) top.onShow();
+  }
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (!shownView) return;
+  if (document.hidden) shownView.onHide && shownView.onHide();
+  else shownView.onShow && shownView.onShow();
+});
 
 function showTab(t) {
   tab = t;
@@ -264,13 +281,15 @@ function back() {
   const s = stacks[tab] || [];
   if (s.length > 1) {
     const v = s.pop();
+    if (v.onHide) v.onHide();
+    if (shownView === v) shownView = null;
     v.el.remove();
     if (v.dispose) v.dispose();
     render();
     return true;
   }
-  if (tab !== 'home') {
-    showTab('home');
+  if (tab !== DEFAULT_TAB && navVisible(DEFAULT_TAB)) {
+    showTab(DEFAULT_TAB);
     return true;
   }
   return false;
@@ -278,13 +297,15 @@ function back() {
 window.__hgBack = back;
 
 function resetAll() {
+  shownView = null;
   for (const k of Object.keys(stacks)) for (const v of stacks[k]) {
+    if (v.onHide) v.onHide();
     v.el.remove();
     if (v.dispose) v.dispose();
   }
   stacks = {};
   refreshChrome();
-  if (tab !== 'plugins' && !navVisible(tab)) tab = 'home';
+  if (!navVisible(tab)) tab = navVisible(DEFAULT_TAB) ? DEFAULT_TAB : 'home';
   showTab(tab);
 }
 
@@ -293,6 +314,7 @@ function navVisible(t) {
   if (t === 'plugins') return true;
   if (!p) return t === 'home';
   if (t === 'home') return true;
+  if (t === 'feed') return has(p, 'feed', 'list') || has(p, 'home', 'getSections');
   if (t === 'catalog') return has(p, 'catalog', 'list');
   if (t === 'search') return has(p, 'search', 'search');
   if (t === 'articles') return has(p, 'articles', 'list');
@@ -316,6 +338,7 @@ function buildRoot(t) {
       h('div', { class: 'state' }, h('button', { onclick: () => showTab('plugins'), text: '去插件页' })));
     return { el, title: 'HG Player' };
   }
+  if (t === 'feed') return feedView(p);
   if (t === 'home') return homeView(p);
   if (t === 'catalog') return catalogView(p);
   if (t === 'search') return searchView(p);
@@ -459,13 +482,18 @@ function homeView(plugin) {
             }) : null),
           box));
       }
+      if (has(plugin, 'articles', 'list')) {
+        body.append(h('div', { class: 'sec' }, h('div', { class: 'sec-h' }, h('h2', { text: '图文专栏' }),
+          h('button', { text: '进入 ›', onclick: () => push(articlesView(plugin)) }))));
+      }
       if (!body.children.length) body.append(stateBox('首页没有内容'));
     } catch (e) {
       body.replaceChildren(errBox(e, load));
     }
   }
   load();
-  return { el, title: plugin.meta.name || '首页' };
+  const v = { el, title: plugin.meta.name || '首页', onShow: () => refreshContinue() };
+  return v;
 }
 
 // ---- 分类 -------------------------------------------------------------------
@@ -634,6 +662,7 @@ function openDetail(item, plugin, autoEpisodeId) {
       render();
       const r = renderDetail(el, plugin, d);
       view.refresh = r;
+      view.onShow = () => r();
       activeDetail = { plugin, id: d.id, refresh: r };
       if (autoEpisodeId) {
         for (const pl of d.playlists || []) {
@@ -744,58 +773,484 @@ function nextEpisode(pl, ep) {
   return null;
 }
 
-async function play(plugin, d, pl, ep, startMs) {
+function play(plugin, d, pl, ep, startMs) {
   if (ep.locked) return toast(ep.lockReason || '暂不可播');
-  toast('解析' + epName(ep) + '…');
-  try {
-    const info = await callPlugin(plugin, 'media', 'resolvePlayback', {
-      mediaId: d.id,
-      episodeId: ep.id,
-      playlistId: pl.id,
-      reason: 'play',
-      codecs: ['h264', 'hevc'],
-    });
-    const all = (info && Array.isArray(info.streams) && info.streams) || [];
-    const streams = all
-      .filter((s) => s && s.url && (!s.kind || s.kind === 'media'))
-      .map((s) => ({
-        url: s.url,
-        label: s.label || '',
-        format: s.format || (/\.m3u8(\?|$)/i.test(s.url) ? 'hls' : 'progressive'),
-        headers: Object.assign({}, plugin.meta.defaultHeaders || {}, s.headers || {}),
-      }));
-    if (!streams.length) {
-      const ext = all.find((s) => s && s.kind === 'external' && s.url);
-      if (ext) return window.HGNative.openExternal(ext.url);
-      throw new PluginError('CONTENT_LOCKED', '没有可播放的流');
-    }
-    let start = startMs || 0;
-    if (!start && info.resumeSec) start = info.resumeSec * 1000;
-    playing = { plugin, d, pl, ep };
-    saveHist(plugin, d, pl, ep, start, 0, false);
-    window.HGNative.play(JSON.stringify({ title: (d.title || '') + ' · ' + epName(ep), streams, startMs: start }));
-  } catch (e) {
-    toast(errText(e));
-  }
+  push(seriesView(plugin, d, pl, ep, startMs || 0));
 }
 
+// ---- 竖屏连刷（TikTok 式） --------------------------------------------------
+
+let nativeReturn = null;
 window.__hgPlayerClosed = (ended, pos, dur) => {
-  if (!playing) return;
-  const { plugin, d, pl, ep } = playing;
-  const finished = ended || (dur > 0 && pos > dur - 5000);
-  saveHist(plugin, d, pl, ep, finished ? 0 : pos, dur, finished);
-  playing = null;
-  if (ended) {
-    const next = nextEpisode(pl, ep);
-    if (next) {
-      play(plugin, d, pl, next, 0);
+  if (nativeReturn) nativeReturn(ended, pos, dur);
+};
+
+function mediaUrl(stream) {
+  return '/hgmedia?u=' + encodeURIComponent(stream.url) + '&h=' + encodeURIComponent(JSON.stringify(stream.headers || {}));
+}
+
+function pickStreams(plugin, info) {
+  const all = ((info && info.streams) || [])
+    .filter((s) => s && s.url && (!s.kind || s.kind === 'media'))
+    .map((s) => ({
+      url: s.url,
+      label: s.label || '',
+      codec: s.codec || '',
+      format: s.format || (/\.m3u8(\?|$)/i.test(s.url) ? 'hls' : 'progressive'),
+      headers: Object.assign({}, plugin.meta.defaultHeaders || {}, s.headers || {}),
+    }));
+  // WebView 的 MSE 对 HEVC 支持不稳定，预览片段排最后。
+  const score = (s) => (s.codec === 'hevc' || /hevc|h\.?265/i.test(s.label) ? 2 : 0) + (/预览|preview|trailer/i.test(s.label) ? 4 : 0);
+  return all.sort((a, b) => score(a) - score(b));
+}
+
+function createSurface(onFatal) {
+  const video = h('video', { playsinline: true, 'webkit-playsinline': true, preload: 'auto' });
+  let hls = null;
+  let mediaRecovered = false;
+  return {
+    video,
+    load(stream, startSec, autoplay) {
+      this.stop();
+      mediaRecovered = false;
+      const src = mediaUrl(stream);
+      if (stream.format === 'hls' && window.Hls && window.Hls.isSupported()) {
+        hls = new window.Hls({ startPosition: startSec > 0 ? startSec : -1, maxBufferLength: 30, backBufferLength: 30 });
+        hls.on(window.Hls.Events.ERROR, (_, data) => {
+          if (!data.fatal) return;
+          if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
+            mediaRecovered = true;
+            hls.recoverMediaError();
+            return;
+          }
+          onFatal(data.details || data.type);
+        });
+        hls.loadSource(src);
+        hls.attachMedia(video);
+      } else {
+        video.src = src;
+        if (startSec > 0) video.addEventListener('loadedmetadata', () => (video.currentTime = startSec), { once: true });
+      }
+      if (autoplay) video.play().catch(() => {});
+    },
+    stop() {
+      if (hls) {
+        hls.destroy();
+        hls = null;
+      }
+      video.pause();
+      video.removeAttribute('src');
+      try {
+        video.load();
+      } catch (e) {}
+    },
+    loaded() {
+      return !!hls || !!video.getAttribute('src');
+    },
+  };
+}
+
+async function ensureSlide(s) {
+  if (!s.detail) {
+    const d = await callPlugin(s.plugin, 'media', 'getDetail', { id: s.item.id });
+    if (!d) throw new PluginError('UPSTREAM_CHANGED', '详情为空');
+    if (!d.id) d.id = s.item.id;
+    s.detail = d;
+  }
+  if (!s.pl) {
+    const pls = (s.detail.playlists || []).filter((p) => p && Array.isArray(p.episodes) && p.episodes.length);
+    if (!pls.length) throw new PluginError('NOT_FOUND', '没有分集');
+    const hist = findHist(s.plugin.meta.id, s.detail.id);
+    s.pl = (hist && pls.find((p) => p.id === hist.playlistId)) || pls[0];
+  }
+  if (!s.ep) {
+    const hist = findHist(s.plugin.meta.id, s.detail.id);
+    const byId = (id) => id != null && s.pl.episodes.find((e) => e.id === String(id) && !e.locked);
+    s.ep = (hist && byId(hist.epId)) || byId(s.item.entryEpisodeId) || s.pl.episodes.find((e) => !e.locked);
+    if (s.ep && hist && s.ep.id === hist.epId && s.startMs == null) s.startMs = hist.posMs;
+  }
+  if (!s.ep) throw new PluginError('CONTENT_LOCKED', '没有可播的分集');
+}
+
+async function resolveSlide(s, reason) {
+  const key = s.pl.id + '/' + s.ep.id;
+  s.cache = s.cache || {};
+  const c = s.cache[key];
+  const fresh = c && (c.info.expiresAt ? c.info.expiresAt > Date.now() + 60000 : Date.now() - c.at < 600000);
+  if (fresh && reason !== 'refresh') return c.info;
+  const info = await callPlugin(s.plugin, 'media', 'resolvePlayback', {
+    mediaId: s.detail.id,
+    episodeId: s.ep.id,
+    playlistId: s.pl.id,
+    reason,
+    codecs: ['h264'],
+  });
+  s.cache[key] = { info, at: Date.now() };
+  return info;
+}
+
+function fmtTime(sec) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  const m = Math.floor(sec / 60);
+  return m + ':' + String(Math.floor(sec % 60)).padStart(2, '0');
+}
+
+function sideBtn(icon, label, onclick) {
+  return h('button', { onclick: (e) => { e.stopPropagation(); onclick(e); } }, h('span', { class: 'ic', text: icon }), h('span', { class: 'lb', text: label }));
+}
+
+const RATES = [1, 1.25, 1.5, 2, 0.75];
+
+function pagerView(opts) {
+  const plugin = opts.plugin;
+  const series = opts.mode === 'series';
+  const box = h('div', { class: 'pager' });
+  const root = h('div', null, box);
+  root.classList.add('immersive');
+  const view = { el: root, title: opts.title || '', immersive: true, nonav: !!opts.nonav };
+  const slides = [];
+  const seenIds = new Set();
+  let active = -1;
+  let token = 0;
+  let cursor;
+  let done = !opts.loadMore;
+  let loading = false;
+  let visible = false;
+  let nativeActive = false;
+  let rate = 1;
+  let lastSave = 0;
+  let sheet = null;
+
+  const surface = createSurface((why) => {
+    const s = slides[active];
+    if (!s) return;
+    if (s.si + 1 < s.streams.length) {
+      s.si++;
+      toast('换一条线路重试');
+      startStream(s, surface.video.currentTime || 0);
+    } else if (!s.refreshed) {
+      s.refreshed = true;
+      playSlide(s, token, 'refresh').catch((e) => showMsg(s, errText(e)));
+    } else showMsg(s, '播放失败：' + why);
+  });
+  const video = surface.video;
+
+  function showMsg(s, text) {
+    s.msg.textContent = text || '';
+    s.msg.style.display = text ? '' : 'none';
+  }
+
+  function startStream(s, startSec) {
+    video.playbackRate = rate;
+    surface.load(s.streams[s.si], startSec, visible && !nativeActive);
+    video.playbackRate = rate;
+  }
+
+  function makeSlide(data) {
+    const s = Object.assign({ plugin }, data);
+    const bg = img(s.item.cover, plugin);
+    if (bg) bg.className = 'bg';
+    const poster = img(s.item.cover, plugin);
+    if (poster) poster.className = 'poster';
+    s.vslot = h('div', { class: 'vslot' });
+    s.msg = h('div', { class: 'vmsg', style: 'display:none' });
+    s.playIc = h('div', { class: 'vplay', text: '▶' });
+    s.epEl = h('div', { class: 've' });
+    s.seek = h('input', { type: 'range', min: 0, max: 1000, value: 0, class: 'seek' });
+    s.time = h('div', { class: 'vtime' });
+    s.rateBtn = sideBtn('⏩', '1.0x', () => {
+      rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length];
+      video.playbackRate = rate;
+      for (const x of slides) x.rateBtn.querySelector('.lb').textContent = rate.toFixed(rate % 1 ? 2 : 1).replace(/0$/, '') + 'x';
+    });
+    const title = h('div', { class: 'vt', text: s.item.title || '', onclick: (e) => {
+      e.stopPropagation();
+      if (!series) openDetail(s.detail || s.item, plugin);
+    } });
+    const desc = s.item.description ? h('div', { class: 'vd', text: s.item.description, onclick: (e) => {
+      e.stopPropagation();
+      e.currentTarget.classList.toggle('open');
+    } }) : null;
+    const side = h('div', { class: 'side' },
+      sideBtn('☰', '选集', () => openEpisodes(s)),
+      series ? null : sideBtn('ⓘ', '详情', () => openDetail(s.detail || s.item, plugin)),
+      sideBtn('⤢', '横屏', () => goNative(s)),
+      s.rateBtn);
+    s.el = h('div', { class: 'slide' }, bg, poster, s.vslot, s.playIc, s.msg,
+      h('div', { class: 'ov' }, title, s.epEl, desc), side, s.time, s.seek,
+      series ? h('button', { class: 'vback', text: '‹', onclick: (e) => { e.stopPropagation(); back(); } }) : null);
+    s.el.addEventListener('click', (e) => {
+      if (e.target.closest('button,input,.ov')) return;
+      if (slides[active] !== s || !surface.loaded()) return;
+      if (video.paused) video.play().catch(() => {});
+      else video.pause();
+    });
+    s.seek.addEventListener('input', () => {
+      s.dragging = true;
+      if (video.duration) s.time.textContent = fmtTime((s.seek.value / 1000) * video.duration) + ' / ' + fmtTime(video.duration);
+      s.time.classList.add('show');
+    });
+    s.seek.addEventListener('change', () => {
+      s.dragging = false;
+      s.time.classList.remove('show');
+      if (slides[active] === s && video.duration) video.currentTime = (s.seek.value / 1000) * video.duration;
+    });
+    s.update = () => {
+      const n = s.pl ? s.pl.episodes.length : s.item.episodeCount;
+      s.epEl.textContent = s.ep ? epName(s.ep) + (n ? ' / 共' + n + '集' : '') : n ? '共' + n + '集' : '';
+    };
+    s.update();
+    return s;
+  }
+
+  function append(items) {
+    for (const d of items) {
+      const id = d.item && d.item.id != null ? String(d.item.id) + (series ? '/' + d.ep.id : '') : null;
+      if (!id || seenIds.has(id)) continue;
+      seenIds.add(id);
+      const s = makeSlide(d);
+      slides.push(s);
+      box.append(s.el);
+      io.observe(s.el);
+    }
+  }
+
+  async function more() {
+    if (loading || done) return;
+    loading = true;
+    try {
+      const page = await opts.loadMore(cursor);
+      const items = (page && page.items) || [];
+      append(items.map((it) => ({ item: it })));
+      cursor = page && page.next;
+      if (!cursor || !items.length) done = true;
+      if (!slides.length) box.replaceChildren(h('div', { class: 'state', style: 'padding-top:40vh', text: '暂无内容' }));
+    } catch (e) {
+      if (!slides.length) {
+        box.replaceChildren(errBox(e, () => {
+          box.replaceChildren();
+          more();
+        }));
+        box.firstChild.style.paddingTop = '40vh';
+      } else toast(errText(e));
+    }
+    loading = false;
+  }
+
+  async function playSlide(s, my, reason) {
+    const info = await resolveSlide(s, reason);
+    if (my !== token) return;
+    s.streams = pickStreams(plugin, info);
+    s.si = 0;
+    if (!s.streams.length) throw new PluginError('CONTENT_LOCKED', '没有可播放的流');
+    let startMs = s.startMs || 0;
+    s.startMs = null;
+    if (!startMs && info.resumeSec) startMs = info.resumeSec * 1000;
+    saveHist(plugin, s.detail, s.pl, s.ep, startMs, 0, false);
+    showMsg(s, '');
+    startStream(s, startMs / 1000);
+  }
+
+  async function activate(i) {
+    if (i === active || i < 0) return;
+    const prev = slides[active];
+    if (prev) prev.el.classList.remove('playing', 'started', 'paused');
+    active = i;
+    const s = slides[i];
+    const my = ++token;
+    surface.stop();
+    s.vslot.append(video);
+    s.el.classList.add('playing');
+    s.seek.value = 0;
+    showMsg(s, '加载中…');
+    s.refreshed = false;
+    try {
+      await ensureSlide(s);
+      if (my !== token) return;
+      s.update();
+      await playSlide(s, my, 'play');
+    } catch (e) {
+      if (my === token) showMsg(s, errText(e));
+    }
+    if (my !== token) return;
+    if (!done && i >= slides.length - 3) more();
+    const n = slides[i + 1];
+    if (n) ensureSlide(n).then(() => { n.update(); return resolveSlide(n, 'preload'); }).catch(() => {});
+  }
+
+  function playEpisode(s, ep, startMs) {
+    s.ep = ep;
+    s.startMs = startMs || 0;
+    s.update();
+    s.el.classList.remove('started', 'paused');
+    const my = ++token;
+    surface.stop();
+    showMsg(s, '加载中…');
+    s.refreshed = false;
+    playSlide(s, my, 'play').catch((e) => my === token && showMsg(s, errText(e)));
+  }
+
+  function scrollToIndex(i) {
+    box.scrollTo({ top: i * box.clientHeight, behavior: 'smooth' });
+  }
+
+  function onEnded() {
+    const s = slides[active];
+    if (!s) return;
+    saveHist(plugin, s.detail, s.pl, s.ep, 0, (video.duration || 0) * 1000, true);
+    if (series) {
+      if (active + 1 < slides.length) scrollToIndex(active + 1);
+      else toast('已经是最后一集');
       return;
     }
-    toast('已经是最后一集');
+    const next = nextEpisode(s.pl, s.ep);
+    if (next) playEpisode(s, next, 0);
+    else if (active + 1 < slides.length) scrollToIndex(active + 1);
   }
-  if (activeDetail && activeDetail.id === d.id) activeDetail.refresh();
-  refreshContinue();
-};
+
+  function openEpisodes(s) {
+    if (!s.pl) return toast('加载中…');
+    closeSheet();
+    const grid = h('div', { class: 'eps' });
+    for (const ep of s.pl.episodes) {
+      grid.append(h('button', {
+        class: 'ep' + (ep.id === (s.ep && s.ep.id) ? ' cur' : ''),
+        text: ep.label || ep.title || ep.id,
+        disabled: !!ep.locked,
+        onclick: () => {
+          closeSheet();
+          if (series) {
+            const i = slides.findIndex((x) => x.ep.id === ep.id);
+            if (i >= 0) {
+              box.scrollTop = i * box.clientHeight;
+              activate(i);
+            }
+          } else playEpisode(s, ep, 0);
+        },
+      }));
+    }
+    sheet = h('div', { class: 'sheet-mask', onclick: (e) => e.target === sheet && closeSheet() },
+      h('div', { class: 'sheet' }, h('div', { class: 'sheet-h' }, h('b', { text: s.detail ? s.detail.title : '' }), h('span', { text: '共' + s.pl.episodes.length + '集' })), grid));
+    document.body.append(sheet);
+  }
+
+  function closeSheet() {
+    if (sheet) sheet.remove();
+    sheet = null;
+  }
+
+  function goNative(s) {
+    if (!s.streams || !s.streams.length || slides[active] !== s) return toast('还没加载好');
+    nativeActive = true;
+    const pos = Math.floor((video.currentTime || 0) * 1000);
+    video.pause();
+    nativeReturn = (ended, posMs) => {
+      nativeActive = false;
+      nativeReturn = null;
+      if (ended) onEnded();
+      else {
+        if (posMs > 0) video.currentTime = posMs / 1000;
+        if (visible) video.play().catch(() => {});
+      }
+    };
+    window.HGNative.play(JSON.stringify({
+      title: (s.detail ? s.detail.title : s.item.title || '') + ' · ' + epName(s.ep),
+      streams: s.streams.slice(s.si).concat(s.streams.slice(0, s.si)),
+      startMs: pos,
+    }));
+  }
+
+  video.addEventListener('timeupdate', () => {
+    const s = slides[active];
+    if (!s || !video.duration) return;
+    if (!s.dragging) s.seek.value = Math.round((video.currentTime / video.duration) * 1000);
+    const now = Date.now();
+    if (now - lastSave > 5000 && s.detail) {
+      lastSave = now;
+      saveHist(plugin, s.detail, s.pl, s.ep, video.currentTime * 1000, video.duration * 1000, false);
+    }
+  });
+  video.addEventListener('playing', () => {
+    const s = slides[active];
+    if (s) {
+      showMsg(s, '');
+      s.el.classList.remove('paused');
+      s.el.classList.add('started');
+    }
+  });
+  video.addEventListener('pause', () => {
+    const s = slides[active];
+    if (s && !video.ended && !nativeActive && visible) s.el.classList.add('paused');
+  });
+  video.addEventListener('waiting', () => {
+    const s = slides[active];
+    if (s) showMsg(s, '缓冲中…');
+  });
+  video.addEventListener('ended', onEnded);
+
+  const io = new IntersectionObserver((es) => {
+    for (const e of es) {
+      if (e.isIntersecting && e.intersectionRatio >= 0.6) activate(slides.findIndex((x) => x.el === e.target));
+    }
+  }, { root: box, threshold: [0.6] });
+
+  view.onShow = () => {
+    visible = true;
+    if (!nativeActive && surface.loaded() && active >= 0) video.play().catch(() => {});
+  };
+  view.onHide = () => {
+    visible = false;
+    closeSheet();
+    video.pause();
+  };
+  view.dispose = () => {
+    io.disconnect();
+    closeSheet();
+    surface.stop();
+    if (nativeActive) nativeReturn = null;
+  };
+
+  if (opts.initial) {
+    append(opts.initial);
+    const start = Math.max(0, opts.startIndex || 0);
+    view.afterPush = () => {
+      box.scrollTop = start * box.clientHeight;
+      requestAnimationFrame(() => {
+        if (active !== start) box.scrollTop = start * box.clientHeight;
+      });
+    };
+  } else more();
+  return view;
+}
+
+function feedView(plugin) {
+  let loadMore;
+  if (has(plugin, 'feed', 'list')) {
+    loadMore = (cursor) => callPlugin(plugin, 'feed', 'list', { cursor, limit: 10 });
+  } else {
+    loadMore = async (cursor) => {
+      if (cursor) return { items: [], next: null };
+      const r = await callPlugin(plugin, 'home', 'getSections', {});
+      const items = [];
+      for (const sec of (r && r.items) || []) items.push(...(sec.items || []));
+      return { items, next: null };
+    };
+  }
+  return pagerView({ plugin, mode: 'feed', title: '推荐', loadMore });
+}
+
+function seriesView(plugin, d, pl, ep, startMs) {
+  const eps = pl.episodes.filter((e) => !e.locked);
+  const initial = eps.map((e) => ({ item: d, detail: d, pl, ep: e, startMs: e.id === ep.id ? startMs : 0 }));
+  return pagerView({
+    plugin,
+    mode: 'series',
+    title: d.title || '',
+    initial,
+    startIndex: eps.findIndex((e) => e.id === ep.id),
+    nonav: true,
+  });
+}
 
 // ---- 图文 -------------------------------------------------------------------
 
@@ -1001,7 +1456,7 @@ const booted = new Promise((r) => (bootResolve = r));
 (async function boot() {
   await loadAll();
   refreshChrome();
-  showTab('home');
+  showTab(navVisible(DEFAULT_TAB) ? DEFAULT_TAB : 'home');
   bootResolve();
   if (!registry.length && !localStorage.getItem('hg:init')) {
     localStorage.setItem('hg:init', '1');

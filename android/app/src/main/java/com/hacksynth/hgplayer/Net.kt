@@ -22,6 +22,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.URLEncoder
 import java.net.CookieManager
 import java.net.CookiePolicy
 import java.net.SocketTimeoutException
@@ -168,6 +169,89 @@ object Net {
 
     private fun err(code: String, message: String) =
         JSONObject().put("ok", false).put("code", code).put("message", message).toString()
+
+
+    // ---- 媒体代理 -----------------------------------------------------------
+
+    /**
+     * /hgmedia?u=<url>&h=<headers json>
+     * 给 WebView 里的 <video>/hls.js 取清单、密钥和分片：原生带上 Referer/UA，
+     * m3u8 里的地址全部改写回本代理，Range 原样转发。
+     */
+    fun media(uri: Uri, requestHeaders: Map<String, String>?): WebResourceResponse {
+        val url = uri.getQueryParameter("u") ?: return status(400)
+        val h = uri.getQueryParameter("h") ?: "{}"
+        return try {
+            val b = Request.Builder().url(url)
+            var hasUa = false
+            val o = JSONObject(h)
+            for (k in o.keys()) {
+                if (k.equals("accept", true) || k.equals("content-type", true)) continue
+                if (k.equals("user-agent", true)) hasUa = true
+                try {
+                    b.header(k, o.optString(k))
+                } catch (_: IllegalArgumentException) {
+                }
+            }
+            if (!hasUa) b.header("User-Agent", DEFAULT_UA)
+            requestHeaders?.entries?.firstOrNull { it.key.equals("Range", true) }?.let { b.header("Range", it.value) }
+
+            val res = client.newCall(b.build()).execute()
+            if (!res.isSuccessful) {
+                val code = res.code
+                res.close()
+                return status(code)
+            }
+            val head = res.peekBody(16).string()
+            if (head.trimStart('\uFEFF', ' ', '\r', '\n').startsWith("#EXTM3U")) {
+                val text = res.use { it.body?.string() ?: "" }
+                val base = res.request.url
+                val out = rewritePlaylist(text, h) { ref -> base.resolve(ref)?.toString() }
+                return WebResourceResponse(
+                    "application/vnd.apple.mpegurl", "utf-8", 200, "OK",
+                    mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store"),
+                    ByteArrayInputStream(out.toByteArray())
+                )
+            }
+            val headers = HashMap<String, String>()
+            headers["Access-Control-Allow-Origin"] = "*"
+            for (name in listOf("Content-Length", "Content-Range", "Accept-Ranges")) {
+                res.header(name)?.let { headers[name] = it }
+            }
+            val ct = res.header("Content-Type")?.substringBefore(';')?.trim()
+                ?.takeIf { it.isNotEmpty() && it != "application/octet-stream" && it != "text/plain" }
+                ?: if (url.substringBefore('?').endsWith(".ts", true)) "video/mp2t" else "application/octet-stream"
+            WebResourceResponse(
+                ct, null, res.code, res.message.ifEmpty { "OK" }, headers,
+                res.body?.byteStream() ?: ByteArrayInputStream(ByteArray(0))
+            )
+        } catch (e: Exception) {
+            status(502)
+        }
+    }
+
+    private val uriAttr = Regex("URI=\"([^\"]+)\"")
+
+    private fun rewritePlaylist(text: String, headersJson: String, resolve: (String) -> String?): String {
+        val hq = URLEncoder.encode(headersJson, "UTF-8")
+        fun proxied(ref: String): String {
+            val abs = resolve(ref) ?: return ref
+            return "https://${MainActivity.ASSET_HOST}/hgmedia?u=" + URLEncoder.encode(abs, "UTF-8") + "&h=" + hq
+        }
+        return text.lineSequence().joinToString("\n") { raw ->
+            val line = raw.trim()
+            when {
+                line.isEmpty() -> line
+                line.startsWith("#") -> uriAttr.replace(line) { m -> "URI=\"" + proxied(m.groupValues[1]) + "\"" }
+                else -> proxied(line)
+            }
+        }
+    }
+
+    private fun status(code: Int): WebResourceResponse {
+        val c = if (code in 400..599) code else 502
+        return WebResourceResponse("text/plain", "utf-8", c, "Error", mapOf("Access-Control-Allow-Origin" to "*"), ByteArrayInputStream(ByteArray(0)))
+    }
 
     // ---- 图片代理 -----------------------------------------------------------
 

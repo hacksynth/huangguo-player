@@ -120,3 +120,47 @@ input:focus { border-color: var(--accent); }
 .switch.on { background: var(--accent); }
 .switch.on::after { left: 23px; }
 h3 { font-size: 14px; color: var(--muted); font-weight: 500; margin: 18px 2px 8px; }
+
+/* ---- 竖屏连刷 ---- */
+body.immersive #top { display: none; }
+body.immersive #views { top: 0; }
+body.immersive #nav { background: #000; border-top-color: #000; }
+body.nonav #nav { display: none; }
+body.nonav #views { bottom: 0; }
+.view.immersive { padding: 0; overflow: hidden; background: #000; }
+.pager { position: absolute; inset: 0; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain;
+  scrollbar-width: none; background: #000; }
+.pager::-webkit-scrollbar { display: none; }
+.slide { position: relative; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; overflow: hidden; background: #000; }
+.slide .bg { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover;
+  filter: blur(28px) brightness(.4); }
+.slide .poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.slide.started .poster { opacity: 0; transition: opacity .3s; }
+.vslot, .vslot video { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vslot video { object-fit: contain; background: transparent; }
+.vmsg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,.55);
+  padding: 8px 14px; border-radius: 16px; font-size: 13px; max-width: 80%; text-align: center; pointer-events: none; }
+.vplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 56px; color: rgba(255,255,255,.8);
+  display: none; pointer-events: none; }
+.slide.paused .vplay { display: block; }
+.ov { position: absolute; left: 14px; right: 78px; bottom: 26px; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+.ov .vt { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
+.ov .ve { font-size: 13px; color: var(--accent); margin-bottom: 6px; }
+.ov .vd { font-size: 13px; color: #ddd; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ov .vd.open { -webkit-line-clamp: 12; }
+.side { position: absolute; right: 8px; bottom: 96px; display: flex; flex-direction: column; gap: 18px; }
+.side button { display: flex; flex-direction: column; align-items: center; width: 58px; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+.side .ic { font-size: 26px; line-height: 1.1; }
+.side .lb { font-size: 12px; margin-top: 2px; }
+.seek { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 18px; margin: 0; padding: 0; background: transparent;
+  border: 0; -webkit-appearance: none; appearance: none; }
+.seek::-webkit-slider-runnable-track { height: 2px; background: rgba(255,255,255,.3); }
+.seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #fff; margin-top: -4px; }
+.vtime { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); font-size: 22px; font-weight: 700;
+  text-shadow: 0 1px 4px #000; display: none; }
+.vtime.show { display: block; }
+.vback { position: absolute; top: 10px; left: 8px; font-size: 34px; width: 44px; height: 44px; text-shadow: 0 1px 3px #000; }
+.sheet-mask { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 40; display: flex; align-items: flex-end; }
+.sheet { width: 100%; max-height: 60%; overflow-y: auto; background: var(--panel); border-radius: 14px 14px 0 0; padding: 14px 12px 24px; }
+.sheet-h { display: flex; justify-content: space-between; margin-bottom: 12px; }
+.sheet-h span { color: var(--muted); font-size: 13px; }

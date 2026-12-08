@@ -25,9 +25,9 @@
 | 界面 + 插件运行时 | WebView 以 ES 模块加载插件，`host.js` 实现 `hg.*` |
 | 网络 | 原生 OkHttp：无 CORS 限制，可设 Referer / UA，带 Cookie 罐与磁盘缓存 |
 | 封面 | 原生拦截图片请求，按 `ResourceRef.transform` 做 AES-CBC 解密 |
-| 播放 | Media3 ExoPlayer，HLS（含 AES-128 分片），按流的 `headers` 取流；失败自动换流，播完自动下一集 |
+| 播放 | 竖屏连刷：WebView `<video>` + hls.js，清单 / 密钥 / 分片经原生代理带上 Referer/UA；横屏切到 Media3 ExoPlayer |
 
-功能：首页分区与继续观看、分类 / 排序 / 榜单、搜索与热搜、粘贴或分享 `huangguoai.com/video/{id}` 链接直达、分集与断点续播、图文栏目、插件导入 / 更新 / 删除、成人内容开关（默认关）。
+功能：**TikTok 式「推荐」竖屏连刷**（上下滑换剧，播完自动下一集，右侧选集 / 详情 / 横屏 / 倍速，进度条拖动）、从详情点集进入同样的竖屏剧集流（上下滑切集）、首页分区与继续观看、分类 / 排序 / 榜单、搜索与热搜、粘贴或分享 `huangguoai.com/video/{id}` 链接直达、分集与断点续播、图文栏目、插件导入 / 更新 / 删除、成人内容开关（默认关）。
 
 也能导入其他 HPP 单文件数据源插件。暂未实现 `hg.crypto` / `hg.html` / `hg.cookies` / `hg.webview`、解析器插件、字幕和线路切换，用到这些的插件会收到 `UNSUPPORTED`。详见 [`android/README.md`](android/README.md)。
 
